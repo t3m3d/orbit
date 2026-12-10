@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Orbit (Krypton)
+Comment=Pure Krypton torrent manager
+Exec=orbit-krypton %U
+Icon=orbit-krypton
+Terminal=false
+Categories=Network;FileTransfer;P2P;
+MimeType=application/x-bittorrent;x-scheme-handler/magnet;
+StartupWMClass=orbit-krypton
