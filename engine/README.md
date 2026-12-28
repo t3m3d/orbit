@@ -29,6 +29,9 @@ The Rust engine stays in use until this one reaches parity.
 | `upnp.k` | UPnP gateway discovery and port mapping messages |
 | `discovery.k` | Runs DHT and UPnP in the driver loop |
 | `tls.k` | Verified HTTPS connections through the system `openssl` program |
+| `engine.k` | Engine commands, events, and transfer snapshots |
+| `bridge.k` | The `orbit-engine` JSON command and state protocol |
+| `orbit-engine.k` | Bridge process entry point: `orbit-engine <state-file>` |
 | `platform.k` | Files, sockets, polling, name lookup, clocks, and randomness over `k:platform` |
 
 ## Conventions
