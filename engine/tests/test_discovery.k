@@ -323,6 +323,21 @@ func fetchWait(d, url) {
     emit httpxResult(h)
 }
 
+// Returns 1 when a TLS connection to a for host delivers a response.
+func tlsAnswers(host, a, ca) {
+    let r = tlsStart(host, a, ca)
+    if !resultOk(r) { emit 0 }
+    let child = resultValue(r)
+    let fd = platChildFd(child)
+    let req = binFromText("GET / HTTP/1.0\r\n\r\n")
+    platSend(fd, binData(req), 0, binLen(req))
+    let buf = bufNew(256)
+    platPollOne(fd, platIn(), 10000)
+    let n = platRecv(fd, buf, 0, 256)
+    platChildStop(child)
+    emit n > 0
+}
+
 func testTls(s, dir) {
     if textEmpty(tlsProgram()) {
         print("skipping TLS: openssl is not installed")
@@ -330,7 +345,7 @@ func testTls(s, dir) {
     }
     let cert = scratchJoin(dir, "cert.pem")
     let key = scratchJoin(dir, "key.pem")
-    shellRun(textCat(textCat3("openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout ", key, " -out "), textCat(cert, " >/dev/null 2>&1")))
+    shellRun(textCat(textCat3("openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1,DNS:tracker.test -keyout ", key, " -out "), textCat(cert, " >/dev/null 2>&1")))
     let probe = platListen(platAddrLoopback(0))
     let port = platLocalPort(probe)
     platSockClose(probe)
@@ -363,6 +378,9 @@ func testTls(s, dir) {
         let resp = httpParse(resultValue(r))
         check(s, "https status", resultOk(resp) && httpStatusCode(resultValue(resp)) == 200)
     }
+    let a = platAddrLoopback(port)
+    check(s, "matching hostname accepted", tlsAnswers("tracker.test", a, cert))
+    check(s, "trusted certificate for the wrong hostname refused", !tlsAnswers("other.test", a, cert))
     checkErr(s, "outside https refused", fetchWait(d, "https://192.0.2.1/"), "not allowed")
     driverClose(d, 0)
     platChildStop(server)
