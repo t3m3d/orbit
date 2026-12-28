@@ -8,6 +8,7 @@ import "../magnet.k"
 import "../wire.k"
 import "../extension.k"
 import "../tracker.k"
+import "../pex.k"
 import "../pieces.k"
 import "../store.k"
 import "../json.k"
@@ -15,6 +16,7 @@ import "../settings.k"
 import "../session.k"
 import "../platform.k"
 import "../disk.k"
+import "../tls.k"
 import "../driver.k"
 import "scratch.k"
 import "fixtures.k"
@@ -162,13 +164,6 @@ func testFailures(s) {
     checkInt(s, "outside address refused", driverSocketCount(d), 0)
     driverClose(d, 0)
     fxTrackerClose(tr)
-
-    let t2 = fxTorrent(data, 16384, "g", "https://127.0.0.1:443/announce")
-    d = fxDriver("standard", 0, 8)
-    x = resultValue(sessionAddTorrent(driverSession(d), t2, storeMemory(t2)))
-    pumpFor(d, 0, 0, 20)
-    checkText(s, "https unsupported", trackerError(vecAt(xferTrackers(x), 0)), "http: unsupported scheme https")
-    driverClose(d, 0)
 
     let slow = fxTracker(0)
     recSet(slow, 4, 2)

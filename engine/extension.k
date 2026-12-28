@@ -12,31 +12,35 @@ func localPexId() { emit 2 }
 func metadataPieceSize() { emit 16384 }
 func metadataMaxSize() { emit 16777216 }
 
-func extHandshakeEncode(metadataSize, pex) {
+func extHandshakeEncode(metadataSize, pex) { emit extHandshakeEncodePort(metadataSize, pex, 0) }
+
+func extHandshakeEncodePort(metadataSize, pex, port) {
     let m = benDict()
     benSet(m, "ut_metadata", benSmall(localMetadataId()))
     if pex { benSet(m, "ut_pex", benSmall(localPexId())) }
     let d = benDict()
     benSet(d, "m", m)
     if metadataSize > 0 { benSet(d, "metadata_size", benSmall(metadataSize)) }
+    if port > 0 { benSet(d, "p", benSmall(port)) }
     benSet(d, "reqq", benSmall(250))
     benSet(d, "v", benText("Orbit 0.3.0"))
     emit wireExtended(0, benEncode(d))
 }
 
-// Extension info: [0 metadataId, 1 pexId, 2 metadataSize, 3 reqq, 4 client]
+// Extension info: [0 metadataId, 1 pexId, 2 metadataSize, 3 reqq, 4 client, 5 listen port]
 func extHandshakeDecode(payload) {
     let r = benDecodeRange(payload, 0, binLen(payload), 1)
     if !resultOk(r) { emit r }
     let d = resultValue(r)
     if !benIsDict(d) { emit errResult("extension: handshake is not a dict") }
     let m = benGet(d, "m")
-    let e = recNew(5)
+    let e = recNew(6)
     recSet(e, 0, extInt(m, "ut_metadata", 255))
     recSet(e, 1, extInt(m, "ut_pex", 255))
     recSet(e, 2, extInt(d, "metadata_size", metadataMaxSize()))
     recSet(e, 3, extInt(d, "reqq", 100000))
     recSet(e, 4, benGetText(d, "v", ""))
+    recSet(e, 5, extInt(d, "p", 65535))
     emit okResult(e)
 }
 
@@ -51,6 +55,7 @@ func extPexId(e) { emit recGet(e, 1) }
 func extMetadataSize(e) { emit recGet(e, 2) }
 func extReqq(e) { emit recGet(e, 3) }
 func extClient(e) { emit recGet(e, 4) }
+func extPort(e) { emit recGet(e, 5) }
 
 func metadataHeader(kind, piece, total) {
     let d = benDict()

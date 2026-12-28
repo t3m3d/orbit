@@ -14,6 +14,7 @@ import "json.k"
 import "settings.k"
 import "session.k"
 import "platform.k"
+import "tls.k"
 
 // Connects a session to real sockets. driverStep runs one pass of the loop
 // and waits at most the given time for socket activity.
@@ -21,10 +22,11 @@ import "platform.k"
 // Driver: [0 session, 1 clock, 2 sockets, 3 listener fd, 4 pending accepts,
 // 5 announces, 6 poll set, 7 poll capacity, 8 scratch, 9 loopback only,
 // 10 dns server, 11 last collect, 12 bytes moved, 13 listen error,
-// 14 http fetches, 15 closed, 16 hooks]
+// 14 http fetches, 15 closed, 16 hooks, 17 TLS CA file]
 func driverNew(s) {
     platInit()
-    let d = recNew(17)
+    let d = recNew(18)
+    recSet(d, 17, "")
     recSet(d, 0, s)
     recSet(d, 1, platClock())
     recSet(d, 2, vecNew())
@@ -52,7 +54,11 @@ func driverListenPort(d) {
 
 // Restricts every connection and lookup to loopback addresses.
 func driverLoopbackOnly(d) { emit recSet(d, 9, 1) }
+func driverIsLoopbackOnly(d) { emit recGet(d, 9) }
+func driverScratch(d) { emit recGet(d, 8) }
 func driverSetDns(d, server) { emit recSet(d, 10, server) }
+// Verifies HTTPS peers against this CA file instead of the system store.
+func driverSetCaFile(d, path) { emit recSet(d, 17, path) }
 
 func driverIsLoopback(a) {
     let ip = platAddrIp(a)
@@ -238,11 +244,11 @@ func driverHandshake(d, p) {
 
 // ---------------------------------------------------------------------------
 // HTTP exchanges: [0 url, 1 request, 2 state, 3 lookup, 4 fd, 5 sent,
-// 6 response, 7 deadline, 8 result, 9 max bytes]
+// 6 response, 7 deadline, 8 result, 9 max bytes, 10 TLS child]
 // State 0 resolving, 1 connecting, 2 exchanging, 3 done.
 
 func httpxNew(d, url, request, maxBytes, timeoutMs) {
-    let h = recNew(10)
+    let h = recNew(11)
     recSet(h, 0, url)
     recSet(h, 1, request)
     recSet(h, 4, -1)
@@ -250,7 +256,10 @@ func httpxNew(d, url, request, maxBytes, timeoutMs) {
     recSet(h, 7, driverNow(d) + timeoutMs)
     recSet(h, 9, maxBytes)
     if !sessionOnline(recGet(d, 0)) { emit httpxFinish(h, errResult("http: offline")) }
-    if !textEqual(urlScheme(url), "http") { emit httpxFinish(h, errResult(textCat("http: unsupported scheme ", urlScheme(url)))) }
+    let scheme = urlScheme(url)
+    if textEqual(scheme, "https") {
+        if textEmpty(tlsProgram()) { emit httpxFinish(h, errResult("https: openssl is not installed")) }
+    } else if !textEqual(scheme, "http") { emit httpxFinish(h, errResult(textCat("http: unsupported scheme ", scheme))) }
     let r = driverLookup(d, urlHost(url), urlPort(url))
     if !resultOk(r) { emit httpxFinish(h, r) }
     recSet(h, 3, resultValue(r))
@@ -264,6 +273,11 @@ func httpxFinish(h, result) {
     if recGet(h, 3) != 0 {
         platLookupClose(recGet(h, 3))
         recSet(h, 3, 0)
+    }
+    if recGet(h, 10) != 0 {
+        platChildStop(recGet(h, 10))
+        recSet(h, 10, 0)
+        recSet(h, 4, -1)
     }
     if recGet(h, 4) >= 0 {
         platSockClose(recGet(h, 4))
@@ -299,6 +313,15 @@ func httpxStep(d, h, ready) {
         platLookupClose(l)
         recSet(h, 3, 0)
         if !driverAllowed(d, a) { emit httpxFinish(h, errResult("http: address not allowed")) }
+        let url = recGet(h, 0)
+        if textEqual(urlScheme(url), "https") {
+            let t = tlsStart(urlHost(url), a, recGet(d, 17))
+            if !resultOk(t) { emit httpxFinish(h, t) }
+            recSet(h, 10, resultValue(t))
+            recSet(h, 4, platChildFd(resultValue(t)))
+            recSet(h, 2, 2)
+            emit h
+        }
         let fd = platConnect(a)
         if fd < 0 { emit httpxFinish(h, errResult(textCat("http: ", platErrText(fd)))) }
         recSet(h, 4, fd)
@@ -318,6 +341,7 @@ func httpxStep(d, h, ready) {
         let n = platSend(fd, binData(req), sent, binLen(req) - sent)
         if n < 0 {
             if platRetry(n) { emit h }
+            if recGet(h, 10) != 0 { emit httpxFinish(h, errResult("https: TLS connection failed")) }
             emit httpxFinish(h, errResult(textCat("http: ", platErrText(n))))
         }
         recSet(h, 5, sent + n)
@@ -330,6 +354,11 @@ func httpxStep(d, h, ready) {
         let n = platRecv(fd, buf, 0, 65536)
         if n < 0 {
             if platRetry(n) { break }
+            if recGet(h, 10) != 0 {
+                if binLen(resp) == 0 { emit httpxFinish(h, errResult("https: TLS connection failed")) }
+                eof = 1
+                break
+            }
             emit httpxFinish(h, errResult(textCat("http: ", platErrText(n))))
         }
         if n == 0 {
@@ -341,7 +370,8 @@ func httpxStep(d, h, ready) {
         if binLen(resp) > recGet(h, 9) { emit httpxFinish(h, errResult("http: response too large")) }
     }
     if got == 0 && !eof { emit h }
-    let state = httpComplete(resp, eof)
+    if eof && binLen(resp) == 0 && recGet(h, 10) != 0 { emit httpxFinish(h, errResult("https: TLS connection failed")) }
+    let state = httpCompleteMax(resp, eof, recGet(h, 9))
     if state == 0 { emit h }
     if state < 0 { emit httpxFinish(h, errResult("http: incomplete or malformed response")) }
     emit httpxFinish(h, okResult(resp))
