@@ -21,6 +21,7 @@ The Rust engine stays in use until this one reaches parity.
 | `settings.k` | Settings, consent, network plans, transfer policies, completion rules, and storage preflight |
 | `store.k` | Piece storage interface with an in-memory backend |
 | `session.k` | Cooperative multi-peer transfer session |
+| `platform.k` | Files, sockets, polling, name lookup, clocks, and randomness over `k:platform` |
 
 ## Conventions
 
@@ -29,7 +30,11 @@ The Rust engine stays in use until this one reaches parity.
 - Compare text with `textEqual`. Krypton's `==` treats `"01"` and `"1"` as equal.
 - Fallible parsers return a result. Check `resultOk` and read `resultValue` or `resultError`.
 - Krypton follows imports only one level deep, so each program lists every engine module it uses, with `core.k` first.
-- Avoid string literals that spell the same number in different ways. The x86-64 backend merges them. Tests wrap numeric text in `lit("#...")`.
+- Programs that use `platform.k` also import `k:platform/all`.
+
+## Toolchain
+
+The engine needs a Krypton checkout with the `k:platform` modules, the `linuxSyscall` primitive, and the tracing `gcCollect`. These are native Linux x86-64 and AArch64 only for now.
 
 ## Tests
 
@@ -42,4 +47,4 @@ export KRYPTON_ROOT=/path/to/krypton
 "$KRYPTON_ROOT/kr" engine/test.ks bencode
 ```
 
-Output goes to `native/target/engine-tests-<arch>/`. All tests are offline.
+Output goes to `native/target/engine-tests-<arch>/`. Tests use offline data, temporary directories, and localhost sockets.

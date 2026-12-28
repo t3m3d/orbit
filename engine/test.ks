@@ -21,30 +21,12 @@ func die(msg) {
     exit(1)
 }
 
-// The x86-64 backend interns numeric-looking literals by value, so two
-// different spellings of the same number would share one literal.
-func checkLiterals(ir) {
-    let lits = exec("grep -o '^PUSH \"-\\{0,1\\}[0-9][0-9]*\"$' " + quote(ir) + " | sort -u | cut -d'\"' -f2")
-    let n = lineCount(lits)
-    let i = 0
-    while i < n {
-        let a = getLine(lits, i)
-        let j = i + 1
-        while j < n {
-            let b = getLine(lits, j)
-            if a == b { die("numeric literal collision in " + ir + ": <" + a + "> and <" + b + ">") }
-            j += 1
-        }
-        i += 1
-    }
-    emit 0
-}
-
 just run {
     let root = capture("pwd")
     if run("test -d " + quote(root + "/engine/tests")) != 0 { die("run engine/test.ks from the repository root") }
     let krypton = environ("KRYPTON_ROOT")
     if krypton == "" { krypton = root + "/../krypton" }
+    if run("test -f " + quote(krypton + "/stdlib/platform/all.k")) != 0 { die("Krypton at " + krypton + " lacks the k:platform modules") }
     let arch = capture("uname -m")
     let target = arch
     let filters = ""
@@ -102,7 +84,6 @@ just run {
             failed += 1
             continue
         }
-        checkLiterals(ir)
         if run("rm -f " + quote(bin)) != 0 { die("could not remove " + bin) }
         let built = run(env + beCmd + " " + quote(ir) + " " + quote(bin) + " > " + quote(log) + " 2>&1")
         let buildLog = readFile(log)
