@@ -53,7 +53,7 @@ just run {
     let out = root + "/native/target/engine-tests-" + target
     run("mkdir -p " + quote(out))
 
-    let suites = capture("cd " + quote(root + "/engine/tests") + " && ls test_*.k")
+    let suites = capture("cd " + quote(root + "/engine/tests") + " && ls test_*.k && ls ../../linux-krypton/test_*.k")
     let total = lineCount(suites)
     let ran = 0
     let failed = 0
@@ -62,6 +62,7 @@ just run {
         let file = getLine(suites, i)
         i += 1
         let name = substring(file, 0, len(file) - 2)
+        if startsWith(name, "../../linux-krypton/") { name = substring(name, 20, len(name)) }
         if filters != "" {
             let wanted = 0
             let k = 0

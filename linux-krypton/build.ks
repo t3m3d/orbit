@@ -1,45 +1,59 @@
 #!/usr/bin/env kr
-import "k:sh"
-import "k:env"
+// Builds and packages the Krypton Linux app.
+//
+//   KRYPTON_ROOT=/path/to/krypton kr linux-krypton/build.ks [--aarch64]
+//
+// Run from the repository root.
 
-func quote(s) {
-    let out = "'"
-    let i = 0
-    while i < len(s) {
-        let c = substring(s, i, i + 1)
-        if c == "'" { out = out + "'\"'\"'" } else { out = out + c }
-        i += 1
-    }
-    emit out + "'"
+func anchor() { emit "orbit-linux-build" }
+
+func quote(s) { emit "'" + replace(s, "'", "'\\''") + "'" }
+func capture(cmd) { emit trim(exec(cmd)) }
+func run(cmd) { emit toInt(shellRun(cmd)) }
+func die(msg) {
+    printErr(msg)
+    exit(1)
 }
-
-func checked(command) {
-    let result = exec("( " + command + " ) 2>&1; code=$?; printf '\\n__ORBIT_K_STATUS_%s' \"$code\"")
-    let marker = indexOf(result, "\n__ORBIT_K_STATUS_")
-    if marker < 0 { print(result) exit(1) }
-    let output = substring(result, 0, marker)
-    if len(output) > 0 { print(output) }
-    let code = substring(result, marker + len("\n__ORBIT_K_STATUS_"), len(result))
-    if code != "0" { exit(1) }
-    emit 1
+func checked(cmd) {
+    if run(cmd) != 0 { die("failed: " + cmd) }
+    emit 0
 }
 
 just run {
-    let root = sh("pwd")
+    let root = capture("pwd")
+    if run("test -f " + quote(root + "/linux-krypton/orbit.k")) != 0 { die("run linux-krypton/build.ks from the repository root") }
     let krypton = environ("KRYPTON_ROOT")
     if krypton == "" { krypton = root + "/../krypton" }
-    let driver = krypton + "/bootstrap/kcc_driver_linux_aarch64"
-    let out = root + "/native/target/linux-krypton-aarch64"
-    checked("test -x " + quote(driver))
+    if run("test -f " + quote(krypton + "/stdlib/platform/all.k")) != 0 { die("Krypton at " + krypton + " lacks the k:platform modules") }
+    let arch = capture("uname -m")
+    let target = arch
+    if argCount() > 0 && arg(0) == "--aarch64" { target = "aarch64" }
+    let fe = krypton + "/compiler/linux_x86/kcc-x64"
+    let be = quote(krypton + "/compiler/linux_x86/elf_host")
+    if arch == "aarch64" {
+        fe = krypton + "/compiler/linux_aarch64/kcc-aarch64"
+        be = quote(krypton + "/compiler/linux_aarch64/elf_host")
+    } else if target == "aarch64" {
+        be = "qemu-aarch64-static " + quote(krypton + "/compiler/linux_aarch64/elf_host")
+    }
+    if run("test -x " + quote(fe)) != 0 { die("missing Krypton frontend " + fe) }
+    let base = root + "/native/target"
+    let out = base + "/linux-krypton-" + target
     checked("mkdir -p " + quote(out))
-    checked("KRYPTON_ROOT=" + quote(krypton) + " " + quote(driver) + " --native " + quote(root + "/linux-krypton/orbit.k") + " -o " + quote(out + "/orbit-krypton"))
-    checked("KRYPTON_ROOT=" + quote(krypton) + " " + quote(driver) + " --native " + quote(root + "/linux-krypton/transfer_smoke.k") + " -o " + quote(out + "/transfer-smoke"))
-    checked(quote(out + "/transfer-smoke"))
-    checked("rm -f " + quote(out + "/transfer-smoke"))
+    let ir = base + "/orbit-krypton-" + target + ".ir"
+    let bin = out + "/orbit-krypton"
+    let env = "KRYPTON_ROOT=" + quote(krypton) + " KCC_NO_TYPE_SCAN=1 "
+    checked(env + quote(fe) + " --ir " + quote(root + "/linux-krypton/orbit.k") + " > " + quote(ir))
+    checked("rm -f " + quote(bin))
+    checked(env + be + " " + quote(ir) + " " + quote(bin))
+    checked("test -s " + quote(bin))
+    checked("chmod +x " + quote(bin))
+    checked("rm -f " + quote(ir))
     checked("cp " + quote(root + "/linux-krypton/orbit.desktop") + " " + quote(out + "/orbit-krypton.desktop"))
     checked("cp " + quote(root + "/native/assets/orbit-icon-final.png") + " " + quote(out + "/orbit-krypton.png"))
     checked("cp " + quote(root + "/linux-krypton/README.md") + " " + quote(out + "/README.md"))
-    checked("tar -C " + quote(root + "/native/target") + " -czf " + quote(root + "/native/target/orbit-krypton-linux-aarch64.tar.gz") + " linux-krypton-aarch64")
-    checked("cd " + quote(root + "/native/target") + " && sha256sum orbit-krypton-linux-aarch64.tar.gz > orbit-krypton-linux-aarch64.SHA256SUMS")
-    print("Built " + root + "/native/target/orbit-krypton-linux-aarch64.tar.gz")
+    let name = "orbit-krypton-linux-" + target
+    checked("tar -C " + quote(base) + " -czf " + quote(base + "/" + name + ".tar.gz") + " linux-krypton-" + target)
+    checked("cd " + quote(base) + " && sha256sum " + name + ".tar.gz > " + name + ".SHA256SUMS")
+    print("Built " + base + "/" + name + ".tar.gz")
 }
