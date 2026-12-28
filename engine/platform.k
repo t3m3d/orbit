@@ -93,6 +93,8 @@ func platOpenReadNoFollow(path) { emit fileOpen(path, fileReadOnly() + fileNoFol
 func platOpenWrite(path, mode) { emit fileOpen(path, fileReadWrite() + fileCreate(), mode) }
 func platOpenWriteNoFollow(path, mode) { emit fileOpen(path, fileReadWrite() + fileCreate() + fileNoFollow(), mode) }
 func platOpenNew(path, mode) { emit fileOpen(path, fileWriteOnly() + fileCreate() + fileExcl() + fileNoFollow(), mode) }
+func platOpenCreateNew(path, mode) { emit fileOpen(path, fileReadWrite() + fileCreate() + fileExcl() + fileNoFollow(), mode) }
+func platOpenExisting(path) { emit fileOpen(path, fileReadWrite() + fileNoFollow(), 0) }
 func platClose(fd) { emit fileClose(fd) }
 func platSync(fd) { emit fileSync(fd) }
 func platLock(fd) { emit fileLock(fd, 1) }

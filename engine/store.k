@@ -8,11 +8,13 @@ import "wire.k"
 import "pieces.k"
 
 // Piece storage. Each backend maps torrent offsets onto files.
-// Store: [0 kind, 1 torrent, 2 backend state, 3 error]
-// Kind 1 keeps every file in memory.
+// Store: [0 kind, 1 torrent, 2 backend state, 3 error, 4 segment writer,
+// 5 segment reader]
+// Kind 1 keeps every file in memory. Other backends supply a writer and a
+// reader for one segment: func(store, segment, buffer, offset) -> 1 or 0.
 
 func storeMemory(t) {
-    let st = recNew(4)
+    let st = recNew(6)
     recSet(st, 0, 1)
     recSet(st, 1, t)
     recSet(st, 3, "")
@@ -29,6 +31,19 @@ func storeMemory(t) {
     emit st
 }
 
+func storeCustom(t, state, writer, reader) {
+    let st = recNew(6)
+    recSet(st, 0, 2)
+    recSet(st, 1, t)
+    recSet(st, 2, state)
+    recSet(st, 3, "")
+    recSet(st, 4, writer)
+    recSet(st, 5, reader)
+    emit st
+}
+
+func storeState(st) { emit recGet(st, 2) }
+func storeTorrent(st) { emit recGet(st, 1) }
 func storeError(st) { emit recGet(st, 3) }
 func storeMemoryFile(st, fi) { emit vecAt(recGet(st, 2), fi) }
 
@@ -44,8 +59,12 @@ func storeWrite(st, pos, data, off, count) {
     let i = 0
     while i < vecLen(segs) {
         let sg = vecAt(segs, i)
-        let f = storeMemoryFile(st, segFile(sg))
-        rawCopy(binData(f), wideInt(segOffset(sg)), binData(data), off + segBuffer(sg), segLength(sg))
+        if recGet(st, 0) == 1 {
+            let f = storeMemoryFile(st, segFile(sg))
+            rawCopy(binData(f), wideInt(segOffset(sg)), binData(data), off + segBuffer(sg), segLength(sg))
+        } else {
+            if !callPtr(recGet(st, 4), st, sg, binData(data), off + segBuffer(sg)) { emit 0 }
+        }
         done += segLength(sg)
         i += 1
     }
@@ -61,8 +80,12 @@ func storeRead(st, pos, count) {
     let i = 0
     while i < vecLen(segs) {
         let sg = vecAt(segs, i)
-        let f = storeMemoryFile(st, segFile(sg))
-        rawCopy(binData(out), segBuffer(sg), binData(f), wideInt(segOffset(sg)), segLength(sg))
+        if recGet(st, 0) == 1 {
+            let f = storeMemoryFile(st, segFile(sg))
+            rawCopy(binData(out), segBuffer(sg), binData(f), wideInt(segOffset(sg)), segLength(sg))
+        } else {
+            if !callPtr(recGet(st, 5), st, sg, binData(out), segBuffer(sg)) { emit 0 }
+        }
         done += segLength(sg)
         i += 1
     }
