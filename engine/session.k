@@ -8,6 +8,7 @@ import "magnet.k"
 import "wire.k"
 import "extension.k"
 import "tracker.k"
+import "pex.k"
 import "pieces.k"
 import "store.k"
 import "json.k"
@@ -80,9 +81,10 @@ func meterRate(m) { emit recGet(m, 2) }
 
 // Session: [0 peerId, 1 transfers, 2 network plan, 3 now, 4 down limit,
 // 5 up limit, 6 max active, 7 next id, 8 dial queue, 9 announce queue,
-// 10 listen port, 11 announce key, 12 max peers]
+// 10 listen port, 11 announce key, 12 max peers, 13 DHT port, 14 DHT nodes]
 func sessionNew(peerId, plan) {
-    let s = recNew(13)
+    let s = recNew(15)
+    recSet(s, 14, vecNew())
     recSet(s, 0, peerId)
     recSet(s, 1, vecNew())
     recSet(s, 2, plan)
@@ -103,6 +105,25 @@ func sessionOnline(s) { emit netPlanStart(recGet(s, 2)) }
 func sessionUploadsAllowed(s) { emit sessionOnline(s) && !netPlanNoUpload(recGet(s, 2)) }
 func sessionSetPort(s, port) { emit recSet(s, 10, port) }
 func sessionSetMaxPeers(s, n) { emit recSet(s, 12, n) }
+func sessionSetDhtPort(s, port) { emit recSet(s, 13, port) }
+func sessionListenPort(s) { emit recGet(s, 10) }
+func sessionNow(s) { emit recGet(s, 3) }
+
+// DHT nodes learned from peers' port messages.
+func sessionNextDhtNode(s) { emit vecRemoveAt(recGet(s, 14), 0) }
+
+// Whether a transfer may use DHT and peer exchange. Magnets may use DHT
+// before their metadata arrives; peer exchange waits for the metadata.
+func xferDhtAllowed(x) {
+    let s = recGet(x, 0)
+    if !sessionOnline(s) || netPlanNoDht(recGet(s, 2)) { emit 0 }
+    let t = recGet(x, 4)
+    emit t == 0 || !torrentPrivate(t)
+}
+func xferPexAllowed(x) {
+    let t = recGet(x, 4)
+    emit sessionOnline(recGet(x, 0)) && t != 0 && !torrentPrivate(t)
+}
 func sessionSetMaxActive(s, n) { emit recSet(s, 6, n) }
 func sessionSetLimits(s, downKib, upKib) {
     rateSetKib(recGet(s, 4), downKib)
@@ -481,11 +502,12 @@ func sessionAnnounceDone(j, result) {
 // 11 requests, 12 extension, 13 last recv, 14 last send, 15 created,
 // 16 metadata requests, 17 uploads, 18 error, 19 incoming, 20 window bytes,
 // 21 last progress, 22 early bitfield, 23 early haves, 24 remote id,
-// 25 metadata refused, 26 driver handle, 27 output offset]
+// 25 metadata refused, 26 driver handle, 27 output offset, 28 next PEX send,
+// 29 last PEX receive, 30 PEX received, 31 remote DHT]
 // State 0 dialing, 1 handshake, 2 ready, 3 closed.
 func connNew(x, cand, peer, incoming) {
     let now = recGet(recGet(x, 0), 3)
-    let c = recNew(28)
+    let c = recNew(32)
     recSet(c, 0, x)
     recSet(c, 1, cand)
     recSet(c, 2, peer)
@@ -552,10 +574,7 @@ func connTakeOutput(c) {
 func connHandshake(c) {
     let x = recGet(c, 0)
     let s = recGet(x, 0)
-    let t = recGet(x, 4)
-    let dht = !netPlanNoDht(recGet(s, 2))
-    if t != 0 && torrentPrivate(t) { dht = 0 }
-    emit handshakeEncode(recGet(x, 2), recGet(s, 0), 1, dht)
+    emit handshakeEncode(recGet(x, 2), recGet(s, 0), 1, xferDhtAllowed(x))
 }
 
 // The driver calls this once an outgoing connection is open.
@@ -701,15 +720,17 @@ func connOnHandshake(c, hs) {
     let t = recGet(x, 4)
     if handshakeExtensions(h) {
         let size = 0
-        let pex = 0
-        if t != 0 {
-            size = binLen(torrentInfoBytes(t))
-            pex = !torrentPrivate(t)
-        }
-        connSend(c, extHandshakeEncode(size, pex))
+        if t != 0 { size = binLen(torrentInfoBytes(t)) }
+        let port = 0
+        if netPlanPortStart(recGet(s, 2)) > 0 { port = recGet(s, 10) }
+        connSend(c, extHandshakeEncodePort(size, xferPexAllowed(x), port))
     }
     let p = recGet(x, 5)
     if p != 0 && pickerHaveCount(p) > 0 { connSend(c, wireBitfield(pickerHave(p))) }
+    if handshakeDht(h) && xferDhtAllowed(x) {
+        recSet(c, 31, 1)
+        if recGet(s, 13) > 0 { connSend(c, wirePort(recGet(s, 13))) }
+    }
     emit c
 }
 
@@ -739,6 +760,13 @@ func connAttach(c) {
     recSet(c, 16, vecNew())
     if recGet(c, 5) == 2 {
         pickerPeerBits(p, bits, 1)
+        if recGet(c, 12) != 0 && xferPexAllowed(x) {
+            let m = benDict()
+            benSet(m, "ut_pex", benSmall(localPexId()))
+            let d = benDict()
+            benSet(d, "m", m)
+            connSend(c, wireExtended(0, benEncode(d)))
+        }
         connUpdateInterest(c)
     }
     emit c
@@ -768,7 +796,14 @@ func connOnMessage(c, m) {
     let p = recGet(x, 5)
     let id = msgId(m)
     let now = recGet(s, 3)
-    if id == msgKeepAlive() || id == msgPort() { emit c }
+    if id == msgKeepAlive() { emit c }
+    if id == msgPort() {
+        let nodes = recGet(s, 14)
+        if recGet(c, 31) && xferDhtAllowed(x) && msgIndex(m) > 0 && vecLen(nodes) < 64 {
+            vecPush(nodes, peerNew(peerAddr(recGet(c, 2)), msgIndex(m)))
+        }
+        emit c
+    }
     if id == msgChoke() {
         recSet(c, 9, 1)
         emit connReleaseRequests(c)
@@ -935,6 +970,51 @@ func connOnRequest(c, m) {
     emit c
 }
 
+func connOnPex(c, payload) {
+    let x = recGet(c, 0)
+    if !xferPexAllowed(x) || recGet(c, 12) == 0 { emit c }
+    let now = recGet(recGet(x, 0), 3)
+    if recGet(c, 30) && now - recGet(c, 29) < 30000 { emit c }
+    recSet(c, 30, 1)
+    recSet(c, 29, now)
+    let peers = pexDecode(payload)
+    if peers == 0 { emit connDrop(c, "session: bad peer exchange") }
+    let i = 0
+    while i < vecLen(peers) {
+        xferAddPeer(x, vecAt(peers, i))
+        i += 1
+    }
+    emit c
+}
+
+// The address other peers can dial for c, or 0.
+func connDialable(c) {
+    let p = recGet(c, 2)
+    if !recGet(c, 19) { emit p }
+    let e = recGet(c, 12)
+    if e == 0 || extPort(e) == 0 { emit 0 }
+    emit peerNew(peerAddr(p), extPort(e))
+}
+
+func connSendPex(c, now) {
+    let x = recGet(c, 0)
+    let e = recGet(c, 12)
+    if e == 0 || extPexId(e) == 0 || !xferPexAllowed(x) { emit c }
+    recSet(c, 28, now + 60000)
+    let cs = recGet(x, 9)
+    let peers = vecNew()
+    let i = 0
+    while i < vecLen(cs) && vecLen(peers) < pexMaxPeers() {
+        let o = vecAt(cs, i)
+        i += 1
+        if recSame(o, c) || recGet(o, 5) != 2 { continue }
+        let p = connDialable(o)
+        if p != 0 { vecPush(peers, p) }
+    }
+    if vecLen(peers) > 0 { connSend(c, pexEncode(extPexId(e), peers)) }
+    emit c
+}
+
 func connOnExtended(c, m) {
     let x = recGet(c, 0)
     let extId = msgIndex(m)
@@ -942,12 +1022,23 @@ func connOnExtended(c, m) {
         let r = extHandshakeDecode(msgPayload(m))
         if !resultOk(r) { emit connDrop(c, resultError(r)) }
         let e = resultValue(r)
+        let old = recGet(c, 12)
+        if old != 0 {
+            // Later handshakes only update the fields they carry.
+            let k = 0
+            while k < 6 {
+                if k != 4 && recGet(e, k) == 0 { recSet(e, k, recGet(old, k)) }
+                k += 1
+            }
+            if textEmpty(extClient(e)) { recSet(e, 4, extClient(old)) }
+        }
         recSet(c, 12, e)
         if recGet(x, 4) == 0 && recGet(x, 17) == 0 && extMetadataId(e) > 0 && extMetadataSize(e) > 0 {
             recSet(x, 17, metaFetchNew(recGet(x, 2), extMetadataSize(e)))
         }
         emit c
     }
+    if extId == localPexId() { emit connOnPex(c, msgPayload(m)) }
     if extId != localMetadataId() { emit c }
     let e = recGet(c, 12)
     if e == 0 || extMetadataId(e) == 0 { emit c }
@@ -1157,6 +1248,7 @@ func connTick(c, now) {
     if waiting && now - recGet(c, 21) > 45000 { emit connDrop(c, "session: request timeout") }
     connFill(c)
     connServe(c)
+    if recGet(c, 5) == 2 && now >= recGet(c, 28) { connSendPex(c, now) }
     if recGet(c, 5) == 2 && now - recGet(c, 14) > 90000 { connSend(c, wireKeepAlive()) }
     emit c
 }

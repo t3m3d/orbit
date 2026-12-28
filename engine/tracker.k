@@ -347,6 +347,7 @@ func httpAnnounceRequest(u, a) {
 
 func httpStatusCode(r) { emit recGet(r, 0) }
 func httpBody(r) { emit recGet(r, 1) }
+func httpHead(r) { emit recGet(r, 2) }
 func httpMaxResponse() { emit 1048576 }
 
 func rawFind(b, needle, from) {
@@ -377,8 +378,9 @@ func httpHeader(head, name) {
 
 // Returns 1 when a complete response has arrived, 0 when more is needed,
 // and -1 when the response is malformed or too large.
-func httpComplete(b, eof) {
-    if binLen(b) > httpMaxResponse() { emit -1 }
+func httpComplete(b, eof) { emit httpCompleteMax(b, eof, httpMaxResponse()) }
+func httpCompleteMax(b, eof, max) {
+    if binLen(b) > max { emit -1 }
     let end = rawFind(b, "\r\n\r\n", 0)
     if end < 0 {
         if eof || binLen(b) > 16384 { emit -1 }
@@ -387,7 +389,7 @@ func httpComplete(b, eof) {
     let head = binTextRange(b, 0, end)
     let bodyLen = binLen(b) - end - 4
     if textEqualFold(httpHeader(head, "transfer-encoding"), "chunked") {
-        let r = httpDechunk(b, end + 4)
+        let r = httpDechunkMax(b, end + 4, max)
         if r == 0 { emit -1 }
         if r == 1 {
             if eof { emit -1 }
@@ -397,7 +399,7 @@ func httpComplete(b, eof) {
     }
     let cl = httpHeader(head, "content-length")
     if !textEmpty(cl) {
-        let want = intParse(cl, httpMaxResponse())
+        let want = intParse(cl, max)
         if want < 0 { emit -1 }
         if bodyLen >= want { emit 1 }
         if eof { emit -1 }
@@ -408,7 +410,8 @@ func httpComplete(b, eof) {
 }
 
 // Returns the decoded body, 1 when incomplete, or 0 when malformed.
-func httpDechunk(b, off) {
+func httpDechunk(b, off) { emit httpDechunkMax(b, off, httpMaxResponse()) }
+func httpDechunkMax(b, off, max) {
     let out = binNew(binLen(b) - off)
     let p = off
     while 1 {
@@ -421,7 +424,7 @@ func httpDechunk(b, off) {
         let semi = textFindByte(line, 59, 0)
         if semi >= 0 { line = textSlice(line, 0, semi) }
         line = textTrim(line)
-        if len(line) == 0 || len(line) > 6 { emit 0 }
+        if len(line) == 0 || len(line) > 7 { emit 0 }
         let size = 0
         let i = 0
         while i < len(line) {
@@ -432,7 +435,7 @@ func httpDechunk(b, off) {
         }
         p = eol + 2
         if size == 0 { emit out }
-        if size > httpMaxResponse() { emit 0 }
+        if size > max { emit 0 }
         if p + size + 2 > binLen(b) { emit 1 }
         if binAt(b, p + size) != 13 || binAt(b, p + size + 1) != 10 { emit 0 }
         binAppendRange(out, b, p, size)
@@ -441,8 +444,9 @@ func httpDechunk(b, off) {
     emit 0
 }
 
-func httpParse(b) {
-    let state = httpComplete(b, 1)
+func httpParse(b) { emit httpParseMax(b, httpMaxResponse()) }
+func httpParseMax(b, max) {
+    let state = httpCompleteMax(b, 1, max)
     if state != 1 { emit errResult("http: incomplete or malformed response") }
     let end = rawFind(b, "\r\n\r\n", 0)
     let head = binTextRange(b, 0, end)
@@ -451,16 +455,17 @@ func httpParse(b) {
     if status < 100 { emit errResult("http: bad status code") }
     let body = 0
     if textEqualFold(httpHeader(head, "transfer-encoding"), "chunked") {
-        body = httpDechunk(b, end + 4)
+        body = httpDechunkMax(b, end + 4, max)
     } else {
         let cl = httpHeader(head, "content-length")
         let n = binLen(b) - end - 4
-        if !textEmpty(cl) { n = intParse(cl, httpMaxResponse()) }
+        if !textEmpty(cl) { n = intParse(cl, max) }
         body = binSlice(b, end + 4, n)
     }
-    let r = recNew(2)
+    let r = recNew(3)
     recSet(r, 0, status)
     recSet(r, 1, body)
+    recSet(r, 2, head)
     emit okResult(r)
 }
 

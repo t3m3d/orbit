@@ -399,3 +399,67 @@ func platLookupClose(l) {
     }
     emit 0
 }
+
+func platPeerAddr(fd) {
+    let h = netAddrNew()
+    if netPeerAddr(fd, h) < 0 { emit 0 }
+    emit platAddrWrap(h)
+}
+
+// ---------------------------------------------------------------------------
+// Child processes. Child: [0 pid, 1 socket]
+
+// Starts path with the arguments in args, without a shell. The child's
+// stdin and stdout are one end of a socket pair; its stderr is discarded.
+// The returned socket is non-blocking.
+func platSpawn(path, args) {
+    let pair = bufNew(8)
+    // AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC
+    let rc = linuxSyscall(53, 199, 1, 524289, 0, pair, 0, 0)
+    if rc < 0 { emit platError("cannot start", path, rc) }
+    let mine = bufGetDwordAt(pair, 0)
+    let theirs = bufGetDwordAt(pair, 4)
+    let n = vecLen(args)
+    let argv = bufNew((n + 2) * 8)
+    bufSetQwordAt(argv, 0, path)
+    let i = 0
+    while i < n {
+        bufSetQwordAt(argv, (i + 1) * 8, vecAt(args, i))
+        i += 1
+    }
+    let envp = bufNew(8)
+    let devnull = fileOpen("/dev/null", fileWriteOnly(), 0)
+    let pid = linuxSyscall(56, 220, 17, 0, 0, 0, 0, 0)
+    if pid == 0 {
+        linuxSyscall(292, 24, theirs, 0, 0, 0, 0, 0)
+        linuxSyscall(292, 24, theirs, 1, 0, 0, 0, 0)
+        if devnull >= 0 { linuxSyscall(292, 24, devnull, 2, 0, 0, 0, 0) }
+        linuxSyscall(59, 221, path, argv, envp, 0, 0, 0)
+        linuxSyscall(231, 94, 127, 0, 0, 0, 0, 0)
+    }
+    netClose(theirs)
+    if devnull >= 0 { fileClose(devnull) }
+    if pid < 0 {
+        netClose(mine)
+        emit platError("cannot start", path, pid)
+    }
+    fdNonblock(mine, 1)
+    let c = recNew(2)
+    recSet(c, 0, pid)
+    recSet(c, 1, mine)
+    emit okResult(c)
+}
+func platChildFd(c) { emit recGet(c, 1) }
+
+// Stops and reaps a child.
+func platChildStop(c) {
+    let pid = recGet(c, 0)
+    if pid <= 0 { emit 0 }
+    netClose(recGet(c, 1))
+    linuxSyscall(62, 129, pid, 9, 0, 0, 0, 0)
+    let st = bufNew(8)
+    let r = linuxSyscall(61, 260, pid, st, 0, 0, 0, 0)
+    while r == -4 { r = linuxSyscall(61, 260, pid, st, 0, 0, 0, 0) }
+    recSet(c, 0, 0)
+    emit 0
+}

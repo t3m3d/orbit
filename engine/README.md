@@ -24,6 +24,11 @@ The Rust engine stays in use until this one reaches parity.
 | `driver.k` | Non-blocking socket driver for peers and HTTP and UDP trackers |
 | `persist.k` | Settings, policies, data-directory lock, and session database on disk |
 | `disk.k` | Disk-backed piece storage with symlink and overwrite protection |
+| `pex.k` | BEP 11 peer exchange messages |
+| `dht.k` | BEP 5 mainline DHT |
+| `upnp.k` | UPnP gateway discovery and port mapping messages |
+| `discovery.k` | Runs DHT and UPnP in the driver loop |
+| `tls.k` | Verified HTTPS connections through the system `openssl` program |
 | `platform.k` | Files, sockets, polling, name lookup, clocks, and randomness over `k:platform` |
 
 ## Conventions
