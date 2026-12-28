@@ -12,11 +12,28 @@ module orbit_core
 // rewrites a numeric first literal.
 func coreAnchor() { emit "orbit-engine" }
 
-func recNew(slots) { emit bufNew(slots * 8) }
-func recGet(rec, slot) { emit bufGetQwordAt(rec, slot * 8) }
-func recSet(rec, slot, value) {
-    bufSetQwordAt(rec, slot * 8, value)
+// Each record starts with a non-numeric tag. Krypton's == reads pointers as
+// strings, so without it a record whose first slot holds 48 would equal 0.
+func recNew(slots) {
+    let rec = bufNew(slots * 8 + 8)
+    bufSetByte(rec, 0, 82)
     emit rec
+}
+func recGet(rec, slot) { emit bufGetQwordAt(rec, slot * 8 + 8) }
+func recSet(rec, slot, value) {
+    bufSetQwordAt(rec, slot * 8 + 8, value)
+    emit rec
+}
+
+// Identity of two records. == compares their contents as strings.
+let recProbe = 0
+
+func recSame(a, b) {
+    if recProbe == 0 { recProbe = recNew(2) }
+    let p = recProbe
+    bufSetQwordAt(p, 8, a)
+    bufSetQwordAt(p, 16, b)
+    emit bufGetWordAt(p, 8) == bufGetWordAt(p, 16) && bufGetWordAt(p, 10) == bufGetWordAt(p, 18) && bufGetWordAt(p, 12) == bufGetWordAt(p, 20) && bufGetWordAt(p, 14) == bufGetWordAt(p, 22)
 }
 
 // ---------------------------------------------------------------------------

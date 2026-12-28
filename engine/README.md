@@ -15,7 +15,7 @@ The Rust engine stays in use until this one reaches parity.
 
 ## Conventions
 
-- Engine records are mutable slot arrays. Use the named accessors.
+- Engine records are mutable slot arrays. Use the named accessors. Test for a missing record with `== 0` and compare identity with `recSame`.
 - Byte counts and offsets are wide integers. Combine them only with the `wide*` functions.
 - Compare text with `textEqual`. Krypton's `==` treats `"01"` and `"1"` as equal.
 - Fallible parsers return a result. Check `resultOk` and read `resultValue` or `resultError`.

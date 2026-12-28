@@ -3,6 +3,10 @@ import "harness.k"
 import "../sha1.k"
 
 func testBytes(s) {
+    let r1 = binZeroed(48)
+    let r2 = binZeroed(48)
+    check(s, "record is not 0", r1 != 0)
+    check(s, "record identity", recSame(r1, r1) && !recSame(r1, r2))
     let b = binNew(0)
     checkInt(s, "empty length", binLen(b), 0)
     let i = 0
