@@ -121,6 +121,8 @@ func testEncoding(s) {
     checkText(s, "base32", binText(binFromBase32("MZXW6YTBOI")), "foobar")
     checkText(s, "base32 lower", binText(binFromBase32("mzxw6ytboi")), "foobar")
     check(s, "bad base32", binFromBase32("MZ1W") == 0)
+    check(s, "short base32 group", binFromBase32("A") == 0 && binFromBase32("AAA") == 0)
+    checkText(s, "base32 one byte", binText(binFromBase32("MY")), "f")
     checkHex(s, "base32 hash", binFromBase32("AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT"), "000102030405060708090a0b0c0d0e0f10111213")
     emit 0
 }

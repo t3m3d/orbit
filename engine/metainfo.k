@@ -96,9 +96,11 @@ func torrentAddTracker(trackers, node) {
     if binHasNul(s) || binLen(s) > 2048 { emit trackers }
     let url = textTrim(binText(s))
     if !trackerUrlSupported(url) { emit trackers }
-    if !vecContainsText(trackers, url) { vecPush(trackers, url) }
+    if vecLen(trackers) < torrentMaxTrackers() && !vecContainsText(trackers, url) { vecPush(trackers, url) }
     emit trackers
 }
+
+func torrentMaxTrackers() { emit 64 }
 
 func trackerUrlSupported(url) {
     emit textStartsFold(url, "http://") || textStartsFold(url, "https://") || textStartsFold(url, "udp://")

@@ -255,11 +255,13 @@ func benParseDict(ctx, depth) {
     let vals = recGet(dict, 3)
     let lenient = recGet(ctx, 5)
     let prev = 0
+    let unsorted = 0
     while 1 {
         let c = benPeek(ctx)
         if c < 0 { emit benFail(ctx, "bencode: unterminated dict") }
         if c == 101 {
             recSet(ctx, 2, recGet(ctx, 2) + 1)
+            if unsorted && !benSortDict(dict) { emit benFail(ctx, "bencode: duplicate dict key") }
             emit dict
         }
         let key = benParseStr(ctx)
@@ -268,37 +270,60 @@ func benParseDict(ctx, depth) {
         if value == 0 { emit 0 }
         if prev != 0 && binCompare(prev, key) >= 0 {
             if !lenient { emit benFail(ctx, "bencode: dict keys out of order") }
-            if !benInsertKey(dict, key, value) { emit benFail(ctx, "bencode: duplicate dict key") }
-        } else {
-            vecPush(keys, key)
-            vecPush(vals, value)
-            prev = key
+            unsorted = 1
         }
+        vecPush(keys, key)
+        vecPush(vals, value)
+        prev = key
     }
     emit dict
 }
 
-func benInsertKey(dict, key, value) {
+// Merge-sorts a dictionary's entries. Returns 0 when a key repeats.
+func benSortDict(dict) {
     let keys = recGet(dict, 4)
     let vals = recGet(dict, 3)
     let n = vecLen(keys)
-    let at = n
-    while at > 0 {
-        let c = binCompare(vecAt(keys, at - 1), key)
-        if c == 0 { emit 0 }
-        if c < 0 { break }
-        at -= 1
+    let tk = bufNew(n * 8)
+    let tv = bufNew(n * 8)
+    let width = 1
+    while width < n {
+        let lo = 0
+        while lo < n {
+            let mid = lo + width
+            if mid > n { mid = n }
+            let hi = lo + width * 2
+            if hi > n { hi = n }
+            let a = lo
+            let b = mid
+            let k = lo
+            while k < hi {
+                let from = b
+                if a < mid && (b >= hi || binCompare(vecAt(keys, a), vecAt(keys, b)) <= 0) {
+                    from = a
+                    a += 1
+                } else {
+                    b += 1
+                }
+                bufSetQwordAt(tk, k * 8, vecAt(keys, from))
+                bufSetQwordAt(tv, k * 8, vecAt(vals, from))
+                k += 1
+            }
+            lo = hi
+        }
+        let i = 0
+        while i < n {
+            vecPut(keys, i, bufGetQwordAt(tk, i * 8))
+            vecPut(vals, i, bufGetQwordAt(tv, i * 8))
+            i += 1
+        }
+        width = width * 2
     }
-    vecPush(keys, key)
-    vecPush(vals, value)
-    let i = n
-    while i > at {
-        vecPut(keys, i, vecAt(keys, i - 1))
-        vecPut(vals, i, vecAt(vals, i - 1))
-        i -= 1
+    let j = 1
+    while j < n {
+        if binEqual(vecAt(keys, j - 1), vecAt(keys, j)) { emit 0 }
+        j += 1
     }
-    vecPut(keys, at, key)
-    vecPut(vals, at, value)
     emit 1
 }
 

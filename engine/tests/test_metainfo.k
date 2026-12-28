@@ -202,9 +202,10 @@ func testRejects(s) {
 
 func testLenientInfo(s) {
     // An info dict with unsorted keys keeps the hash of its original bytes.
-    let raw = binFromText("d6:lengthi4e4:name1:x12:piece lengthi4e6:pieces20:")
+    let raw = binFromText("d4:name1:x6:lengthi4e12:piece lengthi4e6:pieces20:")
     binAppendBytes(raw, sha1Text("abcd"))
     binAppend(raw, 101)
+    checkErr(s, "fixture is unsorted", benDecode(raw), "out of order")
     let file = binFromText("d4:info")
     binAppendBytes(file, raw)
     binAppend(file, 101)
@@ -275,6 +276,23 @@ func testMagnet(s) {
     r = magnetParse(torrentMagnet(t))
     if checkOk(s, "torrent magnet", r) {
         check(s, "torrent magnet hash", binEqual(magnetInfoHash(resultValue(r)), torrentInfoHash(t)))
+    }
+    let root = wrap(singleInfo(patternBytes(10, 0), 16))
+    let tier = benList()
+    let k = 0
+    while k < 100 {
+        benPush(tier, benText(textCat3("http://127.0.0.1/announce?", toStr(k), "/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z")))
+        k += 1
+    }
+    benSet(root, "announce-list", benPush(benList(), tier))
+    let many = resultValue(torrentParse(benEncode(root)))
+    checkInt(s, "tracker cap", vecLen(torrentTrackers(many)), torrentMaxTrackers())
+    let link = torrentMagnet(many)
+    check(s, "magnet within limit", len(link) <= magnetMaxLength())
+    r = magnetParse(link)
+    if checkOk(s, "long magnet parses", r) {
+        let got = vecLen(magnetTrackers(resultValue(r)))
+        check(s, "some trackers kept", got > 0 && got < torrentMaxTrackers())
     }
     emit 0
 }

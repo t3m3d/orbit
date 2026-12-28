@@ -103,10 +103,10 @@ just run {
             continue
         }
         checkLiterals(ir)
-        run("rm -f " + quote(bin))
-        run(env + beCmd + " " + quote(ir) + " " + quote(bin) + " > " + quote(log) + " 2>&1")
+        if run("rm -f " + quote(bin)) != 0 { die("could not remove " + bin) }
+        let built = run(env + beCmd + " " + quote(ir) + " " + quote(bin) + " > " + quote(log) + " 2>&1")
         let buildLog = readFile(log)
-        if run("test -s " + quote(bin)) != 0 || contains(buildLog, "unresolved") || contains(buildLog, "error") {
+        if built != 0 || run("test -s " + quote(bin)) != 0 || contains(buildLog, "unresolved") || contains(buildLog, "error") {
             print(buildLog)
             print("[FAIL] " + name + ": build failed")
             failed += 1

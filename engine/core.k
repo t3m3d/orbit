@@ -519,6 +519,8 @@ func base32Value(c) {
 // Decodes unpadded RFC 4648 base32. Returns 0 on invalid input.
 func binFromBase32(text) {
     let n = len(text)
+    let tail = n % 8
+    if tail == 1 || tail == 3 || tail == 6 { emit 0 }
     let out = binNew(n * 5 / 8 + 1)
     let acc = 0
     let bits = 0

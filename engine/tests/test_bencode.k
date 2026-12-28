@@ -87,6 +87,22 @@ just run {
     }
     let dup = binFromText("d1:ai1e1:ai2ee")
     checkErr(s, "lenient duplicate", benDecodeRange(dup, 0, binLen(dup), 1), "duplicate")
+    let far = binFromText("d1:ci1e1:ai2e1:bi3e1:ci4ee")
+    checkErr(s, "lenient distant duplicate", benDecodeRange(far, 0, binLen(far), 1), "duplicate")
+    let rev = binFromText("d")
+    i = 999
+    while i >= 100 {
+        benWriteStr(rev, binFromText(textCat("k", toStr(i))))
+        benWrite(rev, benSmall(i))
+        i -= 1
+    }
+    binAppend(rev, 101)
+    r = benDecodeRange(rev, 0, binLen(rev), 1)
+    if checkOk(s, "reversed dict", r) {
+        let d = resultValue(r)
+        checkText(s, "first key", binText(benKeyAt(d, 0)), "k100")
+        checkWide(s, "last value", benValue(benItem(d, 899)), lit("#999"))
+    }
 
     let prefix = binFromText("xxi7eTAIL")
     r = benDecodePrefix(prefix, 2, binLen(prefix), 0)

@@ -80,7 +80,7 @@ func infoHashParse(s) {
 
 func magnetParse(input) {
     let s = textTrim(input)
-    if len(s) > 16384 { emit errResult("magnet: link too long") }
+    if len(s) > magnetMaxLength() { emit errResult("magnet: link too long") }
     if !textStartsFold(s, "magnet:?") { emit errResult("magnet: not a magnet link") }
     let query = textSlice(s, 8, len(s))
     let hash = textFindByte(query, 35, 0)
@@ -116,7 +116,7 @@ func magnetParse(input) {
         } else if textEqual(key, "dn") {
             name = value
         } else if textEqual(key, "tr") || textStarts(key, "tr.") {
-            if trackerUrlSupported(value) && len(value) <= 2048 && !vecContainsText(trackers, value) {
+            if trackerUrlSupported(value) && len(value) <= 2048 && vecLen(trackers) < torrentMaxTrackers() && !vecContainsText(trackers, value) {
                 vecPush(trackers, value)
             }
         } else if textEqual(key, "x.pe") {
@@ -139,17 +139,24 @@ func magnetParse(input) {
     emit okResult(m)
 }
 
+func magnetMaxLength() { emit 16384 }
+
+func magnetAppend(out, key, value) {
+    let enc = urlEncode(value)
+    if binLen(out) + len(key) + len(enc) > magnetMaxLength() { emit out }
+    binAppendText(out, key)
+    emit binAppendText(out, enc)
+}
+
+// Builds a link that magnetParse accepts. A name or trackers that would push
+// it past magnetMaxLength are left out.
 func magnetBuild(infoHash, name, trackers) {
     let out = binFromText("magnet:?xt=urn:btih:")
     binAppendText(out, binHex(infoHash))
-    if !textEmpty(name) {
-        binAppendText(out, "&dn=")
-        binAppendText(out, urlEncode(name))
-    }
+    if !textEmpty(name) { magnetAppend(out, "&dn=", name) }
     let i = 0
     while i < vecLen(trackers) {
-        binAppendText(out, "&tr=")
-        binAppendText(out, urlEncode(vecAt(trackers, i)))
+        magnetAppend(out, "&tr=", vecAt(trackers, i))
         i += 1
     }
     emit binText(out)
