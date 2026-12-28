@@ -16,6 +16,9 @@ The Rust engine stays in use until this one reaches parity.
 | `extension.k` | BEP 10 extension handshake and BEP 9 metadata exchange |
 | `tracker.k` | Tracker URLs, peer addresses, HTTP announces, and UDP tracker packets |
 | `pieces.k` | Piece selection, block assembly, file layout, and resume state |
+| `json.k` | JSON reading and writing |
+| `sha256.k` | SHA-256 for source `.torrent` fingerprints |
+| `settings.k` | Settings, consent, network plans, transfer policies, completion rules, and storage preflight |
 
 ## Conventions
 
