@@ -21,6 +21,7 @@ The Rust engine stays in use until this one reaches parity.
 | `settings.k` | Settings, consent, network plans, transfer policies, completion rules, and storage preflight |
 | `store.k` | Piece storage interface with an in-memory backend |
 | `session.k` | Cooperative multi-peer transfer session |
+| `driver.k` | Non-blocking socket driver for peers and HTTP and UDP trackers |
 | `disk.k` | Disk-backed piece storage with symlink and overwrite protection |
 | `platform.k` | Files, sockets, polling, name lookup, clocks, and randomness over `k:platform` |
 
