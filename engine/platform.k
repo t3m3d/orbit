@@ -463,3 +463,5 @@ func platChildStop(c) {
     recSet(c, 0, 0)
     emit 0
 }
+
+func platRead(fd, buf, off, n) { emit fdReadAt(fd, buf, off, n) }

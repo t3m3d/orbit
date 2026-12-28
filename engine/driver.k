@@ -266,6 +266,7 @@ func httpxNew(d, url, request, maxBytes, timeoutMs) {
     emit h
 }
 
+func httpxUrl(h) { emit recGet(h, 0) }
 func httpxDone(h) { emit recGet(h, 2) == 3 }
 func httpxResult(h) { emit recGet(h, 8) }
 
