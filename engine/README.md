@@ -15,6 +15,7 @@ The Rust engine stays in use until this one reaches parity.
 | `wire.k` | Peer handshake, message encoding, stream decoding, bitfields |
 | `extension.k` | BEP 10 extension handshake and BEP 9 metadata exchange |
 | `tracker.k` | Tracker URLs, peer addresses, HTTP announces, and UDP tracker packets |
+| `pieces.k` | Piece selection, block assembly, file layout, and resume state |
 
 ## Conventions
 
