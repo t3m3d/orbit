@@ -1,6 +1,6 @@
 # Orbit
 
-Orbit is a local-first native BitTorrent client with the Krypton/Cortex visual theme. The macOS frontend is written in **KryptScript / Objective-K** in [`macos/`](macos/), backed by the existing Rust `librqbit` engine in [`native/`](native/). Windows and Linux use the Rust desktop frontend. There is no server account, hosted backend, or required website.
+Orbit is a local-first native BitTorrent client with the Krypton/Cortex visual theme. The macOS frontend is written in **KryptScript with obj-k and Socam** in [`macos/`](macos/), backed by the existing Rust `librqbit` engine in [`native/`](native/). Windows and Linux use the Rust desktop frontend. There is no server account, hosted backend, or required website.
 
 For Apple Silicon builds, supported Mac workflows, and verification, see [`macos/README.md`](macos/README.md). The feature list below describes the original Rust frontend; the Mac document records the current differences.
 
