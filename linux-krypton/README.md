@@ -1,93 +1,58 @@
-# Orbit Krypton for Linux AArch64
+# Orbit Krypton for Linux
 
-This is Orbit’s isolated second Linux edition. It is a native AArch64 ELF
-program written in Krypton. The window lifecycle uses `socam_linux`, the model
-uses the platform-neutral `libobjk` runtime, and the software view tree and
-pixel compositor use SmackUI. It has no Rust, C, C++, GTK, Qt, or shared Orbit
-engine dependency. The existing Rust Linux build and the macOS app are not
-changed by this edition.
+The Krypton Linux app runs the engine in `engine/` inside a Socam Wayland
+window and draws with KapsuleUI surfaces and Orbit's palette. It supports
+x86-64 and AArch64.
 
-The current v2 slice is a usable Wayland queue: it accepts magnet links,
-`.torrent` paths, and HTTP(S) torrent URLs, extracts magnet display names and
-info hashes, stores K-owned transfer records, persists the queue below
-`$HOME/.local/share/orbit-krypton/state.txt`, and lets the user add, select,
-pause, resume, announce, and relaunch transfers. Clicking a browser magnet or
-torrent file starts the app through the desktop entry’s `%U` argument. The
-pure Krypton transfer layer now includes SHA-1, bencode descriptor parsing and
-info-hash calculation, tracker HTTP request/response handling, compact peer
-extraction, peer handshakes, metadata extension assembly/validation, piece
-request scheduling, piece SHA-1 verification, and binary file read/write
-adapters. The announce path can fetch magnet metadata, schedule a peer piece
-request, verify completed pieces, and persist a completed single-file payload.
-No Rust transfer code is linked into this edition.
+Fresh profiles stay Offline until the user confirms Network Setup. The app
+shares its settings, policies, and data directory with the Rust build.
 
-## Build on an AArch64 Linux host
+## Build
 
-The build must run with the matching AArch64 Krypton driver and stdlib checkout:
+From the repository root, with a Krypton checkout that has `k:platform`:
 
 ```sh
 export KRYPTON_ROOT=/path/to/krypton
-cd /path/to/orbit
-"$KRYPTON_ROOT/bootstrap/kcc_driver_linux_aarch64" \
-  --native linux-krypton/orbit.k \
-  -o native/target/linux-krypton-aarch64/orbit-krypton
-native/target/linux-krypton-aarch64/orbit-krypton --smoke
+"$KRYPTON_ROOT/kr" linux-krypton/build.ks
+"$KRYPTON_ROOT/kr" linux-krypton/build.ks --aarch64
 ```
 
-`--smoke` runs the K-owned model and transfer-protocol checks. To exercise the
-tracker path for a magnet that contains an HTTP `tr=` parameter, pass it as:
+The binary is `native/target/linux-krypton-<arch>/orbit-krypton`, and the
+package is `native/target/orbit-krypton-linux-<arch>.tar.gz`.
+
+## Run
 
 ```sh
-native/target/linux-krypton-aarch64/orbit-krypton \
-  --announce 'magnet:?xt=urn:btih:...&tr=http%3A%2F%2Ftracker.example%2Fannounce'
+native/target/linux-krypton-x86_64/orbit-krypton
+native/target/linux-krypton-x86_64/orbit-krypton 'magnet:?xt=urn:btih:...'
+native/target/linux-krypton-x86_64/orbit-krypton --install-desktop
+native/target/linux-krypton-x86_64/orbit-krypton --make-default
 ```
 
-The smoke run is headless and validates magnet parsing, K-owned model creation,
-pause/resume state, and persistence. To run the UI from a Wayland session:
+A second launch forwards its magnet links and `.torrent` files to the running
+instance. `--install-desktop` copies the binary to `~/.local/lib/orbit/orbit`
+and writes a launcher for the current user.
+
+`ORBIT_DATA_DIR` and `ORBIT_DOWNLOAD_DIR` override the default folders.
+`ORBIT_LOOPBACK_ONLY=1` limits networking to localhost.
+
+## Tests
+
+The interface is tested headlessly by `linux-krypton/test_ui.k`:
 
 ```sh
-native/target/linux-krypton-aarch64/orbit-krypton
+"$KRYPTON_ROOT/kr" engine/test.ks ui
 ```
 
-To package the isolated edition, run the KryptScript builder from this
-directory:
+To check that a window opens on a Wayland compositor:
 
 ```sh
-"$KRYPTON_ROOT/bootstrap/kcc_driver_linux_aarch64" \
-  --native linux-krypton/build.ks \
-  -o native/target/linux-krypton-build
-native/target/linux-krypton-build
+ORBIT_DATA_DIR="$(mktemp -d)" native/target/linux-krypton-x86_64/orbit-krypton --smoke
 ```
 
-The package is `native/target/orbit-krypton-linux-aarch64.tar.gz`, with a
-matching SHA-256 file. Install the binary and desktop entry into a user-owned
-directory, then register the entry for the two supported browser routes:
+## Limits
 
-```sh
-install -Dm755 orbit-krypton "$HOME/.local/bin/orbit-krypton"
-install -Dm644 orbit-krypton.desktop \
-  "$HOME/.local/share/applications/orbit-krypton.desktop"
-install -Dm644 orbit-krypton.png \
-  "$HOME/.local/share/icons/hicolor/256x256/apps/orbit-krypton.png"
-update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
-xdg-mime default orbit-krypton.desktop x-scheme-handler/magnet
-xdg-mime default orbit-krypton.desktop application/x-bittorrent
-```
-
-## Build from Apple Silicon with an AArch64 Linux container
-
-The checked-in toolchain binaries are Linux AArch64 ELF files, so use an
-arm64 Linux container or an AArch64 Linux host. Docker Desktop can run the
-same target image:
-
-```sh
-docker run --rm --platform linux/arm64 \
-  -v "$PWD:/orbit" -w /orbit ubuntu:24.04 \
-  /bin/sh -lc 'export KRYPTON_ROOT=/orbit/../krypton; \
-    "$KRYPTON_ROOT/bootstrap/kcc_driver_linux_aarch64" --native \
-    linux-krypton/orbit.k -o native/target/linux-krypton-aarch64/orbit-krypton; \
-    native/target/linux-krypton-aarch64/orbit-krypton --smoke'
-```
-
-The Wayland UI needs a real Wayland compositor. A headless container should
-run `--smoke` only.
+- Keyboard input uses the US layout.
+- Copy and paste need `wl-copy` and `wl-paste` from wl-clipboard.
+- Paths are typed or pasted. There is no file picker or drag and drop.
+- Closing the window quits Orbit. There is no tray icon.
