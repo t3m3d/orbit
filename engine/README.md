@@ -12,6 +12,8 @@ The Rust engine stays in use until this one reaches parity.
 | `bencode.k` | Strict bencode decoding and canonical encoding |
 | `metainfo.k` | v1 `.torrent` and bare info-dictionary parsing |
 | `magnet.k` | Magnet link parsing and building, percent encoding |
+| `wire.k` | Peer handshake, message encoding, stream decoding, bitfields |
+| `extension.k` | BEP 10 extension handshake and BEP 9 metadata exchange |
 
 ## Conventions
 
