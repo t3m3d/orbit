@@ -83,6 +83,7 @@ func platRandom(n) {
 }
 func platRandomInt(upper) { emit secureRandomInt(upper) }
 func platPid() { emit sysPid() }
+func platEnv(name) { emit environ(name) }
 func platCollect() { emit gcCollect() }
 
 // ---------------------------------------------------------------------------

@@ -13,7 +13,7 @@ import "platform.k"
 // Nothing below root may be a symlink, and existing files are only reused
 // when the caller allows it.
 
-// Disk: [0 root, 1 fds, 2 open order, 3 owned, 4 reuse]
+// Disk: [0 root, 1 fds, 2 open order, 3 owned, 4 reuse, 5 direct]
 // fds holds fd + 1 for each open file. owned marks files this store may write.
 
 func diskMaxOpen() { emit 32 }
@@ -25,12 +25,17 @@ func diskJoin(dir, name) {
 
 // Opens storage for torrent t under root. reuse permits writing into files
 // that already exist, which resuming a transfer needs.
-func storeDisk(t, root, reuse) {
+func storeDisk(t, root, reuse) { emit storeDiskAt(t, root, reuse, 0) }
+
+// With direct set, files sit directly in root even for multi-file torrents.
+// That is how the Rust engine's output_folder works.
+func storeDiskAt(t, root, reuse, direct) {
     if textEmpty(root) || textAt(root, 0) != 47 { emit errResult("disk: destination must be an absolute path") }
     let rc = platMkdirAll(root, 493)
     if rc < 0 { emit platError("cannot create", root, rc) }
-    let d = recNew(5)
+    let d = recNew(6)
     recSet(d, 0, root)
+    recSet(d, 5, direct)
     let fds = vecNew()
     let files = torrentFiles(t)
     let n = vecLen(files)
@@ -38,7 +43,7 @@ func storeDisk(t, root, reuse) {
     let i = 0
     while i < n {
         vecPush(fds, 0)
-        let path = layoutPath(t, root, i)
+        let path = diskPathIn(t, d, i)
         let kind = platLinkKind(path)
         if kind != 0 {
             if kind != 1 { emit errResult(textCat("disk: destination is not a regular file: ", path)) }
@@ -58,14 +63,19 @@ func storeDisk(t, root, reuse) {
 }
 
 func diskRoot(st) { emit recGet(storeState(st), 0) }
-func diskPath(st, fi) { emit layoutPath(storeTorrent(st), diskRoot(st), fi) }
+func diskDirect(st) { emit recGet(storeState(st), 5) }
+func diskPathIn(t, d, fi) {
+    if recGet(d, 5) { emit diskJoin(recGet(d, 0), filePath(vecAt(torrentFiles(t), fi))) }
+    emit layoutPath(t, recGet(d, 0), fi)
+}
+func diskPath(st, fi) { emit diskPathIn(storeTorrent(st), storeState(st), fi) }
 
 // Relative directories between root and file fi.
 func diskDirs(st, fi) {
     let t = storeTorrent(st)
     let out = vecNew()
     let here = diskRoot(st)
-    if torrentMultiFile(t) {
+    if torrentMultiFile(t) && !diskDirect(st) {
         here = diskJoin(here, torrentName(t))
         vecPush(out, here)
     }
@@ -263,6 +273,39 @@ func diskResumeValid(st, picker) {
         i += 1
     }
     emit 1
+}
+
+// Finds the pieces already present on disk without reading missing files.
+func diskRecheck(st, picker) {
+    let t = storeTorrent(st)
+    let files = torrentFiles(t)
+    let sizes = vecNew()
+    let fi = 0
+    while fi < vecLen(files) {
+        vecPush(sizes, platSize(diskPath(st, fi)))
+        fi += 1
+    }
+    let found = 0
+    let i = 0
+    while i < torrentPieceCount(t) {
+        let segs = layoutPiece(t, i)
+        let present = 1
+        let k = 0
+        while k < vecLen(segs) {
+            let sg = vecAt(segs, k)
+            if wideLt(vecAt(sizes, segFile(sg)), wideAdd(segOffset(sg), wide(segLength(sg)))) { present = 0 }
+            k += 1
+        }
+        if present {
+            let data = storeReadPiece(st, i)
+            if data != 0 && torrentVerifyPiece(t, i, data) {
+                pickerMarkHave(picker, i)
+                found += 1
+            }
+        }
+        i += 1
+    }
+    emit found
 }
 
 // Deletes this torrent's files and any folders left empty beneath root.
