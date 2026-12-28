@@ -73,7 +73,7 @@ just run {
     if !resultOk(lock) { fail(resultError(lock)) }
     let opts = engineOptions()
     if smoke || textEqual(platEnv("ORBIT_LOOPBACK_ONLY"), "1") { opts = engineTestOptions() }
-    let u = uiNew(dataDir, persistDownloadDir(), opts, sources, wlFontLoad())
+    let u = uiNew(dataDir, persistDownloadDir(), opts, sources, canvasFont())
     uiSetActivation(u, act)
     let w = winOpen(u, 1260, 820, "Orbit — Krypton Torrent Client")
     if w == 0 {

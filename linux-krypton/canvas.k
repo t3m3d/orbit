@@ -10,6 +10,17 @@ import "k:kapsuleui/compositor"
 // converted once into packed pixels.
 
 // Canvas: [0 surface, 1 pixels, 2 width, 3 height, 4 font, 5 clip top, 6 clip bottom]
+// The stock font's dotted zero reads as a missing-glyph box, and its
+// backslash is empty.
+func canvasFont() {
+    let font = wlFontLoad()
+    let zero = binFromHex("00000000003c66666e7e7666663c0000")
+    rawCopy(font, 16 * 16, binData(zero), 0, 16)
+    let slash = binFromHex("00000000406020103018080c04060000")
+    rawCopy(font, (92 - 32) * 16, binData(slash), 0, 16)
+    emit font
+}
+
 func canvasNew(w, h, font) {
     let s = surface(w, h)
     let c = recNew(7)
