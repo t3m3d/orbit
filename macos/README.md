@@ -22,6 +22,7 @@ Run from the Orbit repository:
 
 ```sh
 export KRYPTON_ROOT="$(cd ../krypton && pwd)"
+mkdir -p native/target
 "$KRYPTON_ROOT/bootstrap/kcc_driver_macos_aarch64" macos/build.ks -o native/target/build-macos
 native/target/build-macos
 open native/target/Orbit.app

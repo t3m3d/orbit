@@ -250,7 +250,7 @@ func revisionNow() { emit okNumberValue(at(get("state"), "revision")) }
 // Mirrors the engine: no mode is active until the user has applied one.
 func effectiveMode(settings) {
     if isOn(at(settings, "sharing_consent_recorded")) != 1 { emit "offline" }
-    let mode = effectiveMode(settings)
+    let mode = str(at(settings, "network_mode"))
     if mode == "" {
         if isOn(at(settings, "block_all_uploads")) == 1 { emit "download_only" }
         emit "standard"
@@ -1115,12 +1115,18 @@ just run {
                     smokeCheck("handler recheck stays stopped", flag("handlerchecks") == 750)
                 }
                 setFlag("handlerwait", 0)
+                // Shrink first so a display that clamps the window still shows a change.
+                let content = socamWindowContentView(win)
+                let startWidth = okViewWidth(content)
+                let startHeight = okViewHeight(content)
                 let tableHeight = okViewHeight(get("tablescroll"))
-                msg_d2(win, "setContentSize:", 1200, 900)
+                msg_d2(win, "setContentSize:", startWidth, startHeight - 100)
                 layout()
-                if okViewHeight(get("tablescroll")) <= tableHeight { print("FAIL: resize layout") exit(1) }
-                msg_d2(win, "setContentSize:", 1120, 800)
+                let shrunk = okViewHeight(content)
+                smokeCheck("resize layout", shrunk < startHeight && okViewHeight(get("tablescroll")) == tableHeight - (startHeight - shrunk))
+                msg_d2(win, "setContentSize:", startWidth, startHeight)
                 layout()
+                smokeCheck("resize restores layout", okViewHeight(get("tablescroll")) == tableHeight)
                 smokeMark = revisionNow()
                 smokeStage = 1
             } else if smokeStage == 1 {
