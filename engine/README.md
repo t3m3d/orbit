@@ -1,0 +1,36 @@
+# Orbit engine
+
+The Krypton BitTorrent engine that will replace the Rust engine in `native/`.
+The Rust engine stays in use until this one reaches parity.
+
+## Modules
+
+| File | Contents |
+|---|---|
+| `core.k` | Records, byte buffers, vectors, bytewise text helpers, hex and base32, wide integers, results |
+| `sha1.k` | SHA-1 |
+| `bencode.k` | Strict bencode decoding and canonical encoding |
+| `metainfo.k` | v1 `.torrent` and bare info-dictionary parsing |
+| `magnet.k` | Magnet link parsing and building, percent encoding |
+
+## Conventions
+
+- Engine records are mutable slot arrays. Use the named accessors.
+- Byte counts and offsets are wide integers. Combine them only with the `wide*` functions.
+- Compare text with `textEqual`. Krypton's `==` treats `"01"` and `"1"` as equal.
+- Fallible parsers return a result. Check `resultOk` and read `resultValue` or `resultError`.
+- Krypton follows imports only one level deep, so each program lists every engine module it uses, with `core.k` first.
+- Avoid string literals that spell the same number in different ways. The x86-64 backend merges them. Tests wrap numeric text in `lit("#...")`.
+
+## Tests
+
+From the repository root:
+
+```sh
+export KRYPTON_ROOT=/path/to/krypton
+"$KRYPTON_ROOT/kr" engine/test.ks
+"$KRYPTON_ROOT/kr" engine/test.ks --aarch64
+"$KRYPTON_ROOT/kr" engine/test.ks bencode
+```
+
+Output goes to `native/target/engine-tests-<arch>/`. All tests are offline.
